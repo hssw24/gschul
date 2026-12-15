@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Silbentrainer bbttgx</title>
+<title>Silbentrainer</title>
 <style>
   :root {
     --bg: #F2F7FA;
@@ -85,7 +85,7 @@
 <body>
 <main>
   <header>
-    <h1>Silbentrainer</h1>
+    <h1>Silbentxxxxrainer</h1>
     <span id="stand" class="hilfe"></span>
   </header>
 
@@ -253,33 +253,46 @@
     setzeHoert(false);
   }
 
-  function starte() {
-    if (!Erkennung) { el('richtig').hidden = false; return; }
-    if (zustand.hoert) { stoppe(); return; }
-    clearTimeout(zustand.weiterTimer);
+  var bekam = false;
+  var wiederholt = false;
+
+  function erzeugeErkennung() {
+    if (rec) return rec;
     rec = new Erkennung();
     rec.lang = 'de-DE';
     rec.interimResults = false;
     rec.continuous = false;
     rec.maxAlternatives = 10;
-    var bekam = false;
 
     rec.onresult = function (ev) {
       bekam = true;
+      wiederholt = false;
       var liste = [];
       var r = ev.results[ev.results.length - 1];
       for (var i = 0; i < r.length; i++) liste.push(r[i].transcript.trim());
       auswerten(liste);
     };
     rec.onerror = function (ev) {
-      bekam = true;
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-        meldung('Das Mikrofon ist nicht erlaubt. Erlaube den Zugriff in den Browser-Einstellungen.', 'hinweis');
-        el('richtig').hidden = false;
-      } else if (ev.error === 'no-speech') {
+        // Oft nur kurz belegtes Mikrofon: einmal automatisch erneut versuchen
+        if (!wiederholt) {
+          wiederholt = true;
+          bekam = true;
+          setzeHoert(false);
+          setTimeout(function () { startNeu(); }, 700);
+          return;
+        }
+        bekam = true;
+        pruefeErlaubnis();
+        return;
+      }
+      bekam = true;
+      if (ev.error === 'no-speech') {
         meldung('Ich habe nichts gehört. Tippe nochmal und sprich lauter.', 'hinweis');
       } else if (ev.error === 'network') {
         meldung('Keine Verbindung. Die Spracherkennung braucht Internet.', 'hinweis');
+      } else if (ev.error === 'audio-capture') {
+        meldung('Das Mikrofon ist gerade nicht frei. Tippe nochmal.', 'hinweis');
       } else if (ev.error !== 'aborted') {
         meldung('Das hat nicht geklappt. Versuche es nochmal.', 'hinweis');
       }
@@ -288,14 +301,50 @@
       setzeHoert(false);
       if (!bekam) meldung('Ich habe nichts gehört. Tippe nochmal und sprich lauter.', 'hinweis');
     };
+    return rec;
+  }
 
+  function pruefeErlaubnis() {
+    function nichtErlaubt() {
+      meldung('Das Mikrofon ist nicht erlaubt. Erlaube den Zugriff in den Browser-Einstellungen.', 'hinweis');
+      el('richtig').hidden = false;
+    }
+    function nurBelegt() {
+      meldung('Das Mikrofon war nicht bereit. Tippe nochmal auf Sprechen.', 'hinweis');
+      el('richtig').hidden = false;
+    }
+    if (navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: 'microphone' }).then(function (p) {
+        if (p.state === 'denied') nichtErlaubt(); else nurBelegt();
+      }, nichtErlaubt);
+    } else {
+      nichtErlaubt();
+    }
+  }
+
+  function startNeu() {
+    var r = erzeugeErkennung();
+    bekam = false;
     try {
-      rec.start();
+      r.start();
       setzeHoert(true);
       meldung('Sprich jetzt: ' + SILBEN[zustand.index]);
     } catch (e) {
-      meldung('Das hat nicht geklappt. Versuche es nochmal.', 'hinweis');
+      // z. B. "already started": kurz abbrechen und neu beginnen
+      try { r.abort(); } catch (e2) {}
+      setTimeout(function () {
+        try { r.start(); setzeHoert(true); meldung('Sprich jetzt: ' + SILBEN[zustand.index]); }
+        catch (e3) { meldung('Das hat nicht geklappt. Tippe nochmal.', 'hinweis'); }
+      }, 400);
     }
+  }
+
+  function starte() {
+    if (!Erkennung) { el('richtig').hidden = false; return; }
+    if (zustand.hoert) { stoppe(); return; }
+    clearTimeout(zustand.weiterTimer);
+    wiederholt = false;
+    startNeu();
   }
 
   function vorsprechen() {
