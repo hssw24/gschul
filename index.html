@@ -351,7 +351,27 @@
     clearTimeout(zustand.weiterTimer);
     wiederholt = false;
     var warte = Math.max(0, 900 - (Date.now() - letztesEnde));
-    if (warte > 0) { setTimeout(startNeu, warte); } else { startNeu(); }
+    function los() {
+      // Erst das Mikrofon der Seite direkt anfragen, dann die Erkennung starten
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+          stream.getTracks().forEach(function (t) { t.stop(); });
+          setTimeout(startNeu, 400);
+        }, function (err) {
+          el('gehoert').textContent = 'Mikrofon-Fehler: ' + (err && err.name ? err.name : 'unbekannt') +
+            ' | Adresse: ' + location.protocol + '//' + location.host;
+          if (err && err.name === 'NotAllowedError') {
+            meldung('Diese Seite darf das Mikrofon nicht nutzen. In Chrome oben auf das Schloss-Symbol tippen und Mikrofon erlauben.', 'hinweis');
+          } else {
+            meldung('Das Mikrofon lässt sich nicht öffnen. Tippe nochmal.', 'hinweis');
+          }
+          el('richtig').hidden = false;
+        });
+      } else {
+        startNeu();
+      }
+    }
+    if (warte > 0) { setTimeout(los, warte); } else { los(); }
   }
 
   function vorsprechen() {
