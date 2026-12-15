@@ -85,7 +85,7 @@
 <body>
 <main>
   <header>
-    <h1>Silbenzzzztrainer</h1>
+    <h1>Silbentrainer</h1>
     <span id="stand" class="hilfe"></span>
   </header>
 
@@ -256,23 +256,39 @@
   var bekam = false;
   var wiederholt = false;
   var letztesEnde = 0;
+  var ausgewertet = false;
+  var stufe = {};
 
   function erzeugeErkennung() {
     rec = new Erkennung();
     var self = rec;
     rec.lang = 'de-DE';
-    rec.interimResults = false;
+    rec.interimResults = true;
     rec.continuous = false;
     rec.maxAlternatives = 10;
 
-    rec.onresult = function (ev) {
+    rec.onaudiostart = function () {
       if (self !== rec) return;
-      bekam = true;
-      wiederholt = false;
-      var liste = [];
+      stufe.audio = true;
+      el('micText').textContent = 'Sprich jetzt!';
+      meldung('Sprich jetzt: ' + SILBEN[zustand.index] + ' (etwas gedehnt, z. B. „' + SILBEN[zustand.index] + SILBEN[zustand.index][1] + '“)');
+    };
+    rec.onspeechstart = function () { if (self === rec) stufe.sprache = true; };
+    rec.onnomatch = function () { if (self === rec) stufe.nomatch = true; };
+    rec.onresult = function (ev) {
+      if (self !== rec || ausgewertet) return;
       var r = ev.results[ev.results.length - 1];
+      var liste = [];
       for (var i = 0; i < r.length; i++) liste.push(r[i].transcript.trim());
-      auswerten(liste);
+      var ziel = SILBEN[zustand.index];
+      var treffer = liste.some(function (k) { return passt(ziel, k); });
+      if (r.isFinal || treffer) {
+        ausgewertet = true;
+        bekam = true;
+        wiederholt = false;
+        try { rec.stop(); } catch (e) {}
+        auswerten(liste);
+      }
     };
     rec.onerror = function (ev) {
       if (self !== rec) return;
@@ -292,7 +308,11 @@
       }
       bekam = true;
       if (ev.error === 'no-speech') {
-        meldung('Ich habe nichts gehört. Tippe nochmal und sprich lauter.', 'hinweis');
+        meldung('Ich habe nichts gehört. Tippe nochmal, warte auf „Sprich jetzt!“ und sprich lauter und etwas länger.', 'hinweis');
+        if (el('zeigeGehoert').checked) {
+          el('gehoert').textContent = 'Fehlercode: no-speech | Mikrofon aktiv: ' + (stufe.audio ? 'ja' : 'nein') +
+            ' | Stimme bemerkt: ' + (stufe.sprache ? 'ja' : 'nein');
+        }
       } else if (ev.error === 'network') {
         meldung('Keine Verbindung. Die Spracherkennung braucht Internet.', 'hinweis');
       } else if (ev.error === 'audio-capture') {
@@ -305,7 +325,13 @@
       if (self !== rec) return;
       letztesEnde = Date.now();
       setzeHoert(false);
-      if (!bekam) meldung('Ich habe nichts gehört. Tippe nochmal und sprich lauter.', 'hinweis');
+      if (!bekam) {
+        meldung('Ich habe nichts verstanden. Tippe nochmal, warte auf „Sprich jetzt!“ und sprich lauter und etwas länger.', 'hinweis');
+        if (el('zeigeGehoert').checked) {
+          el('gehoert').textContent = 'Mikrofon aktiv: ' + (stufe.audio ? 'ja' : 'nein') +
+            ' | Stimme bemerkt: ' + (stufe.sprache ? 'ja' : 'nein');
+        }
+      }
     };
     return rec;
   }
@@ -331,6 +357,8 @@
   function startNeu() {
     var r = erzeugeErkennung();
     bekam = false;
+    ausgewertet = false;
+    stufe = {};
     try {
       r.start();
       setzeHoert(true);
