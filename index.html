@@ -85,7 +85,7 @@
 <body>
 <main>
   <header>
-    <h1>Silbentxxxxrainer</h1>
+    <h1>Silbentrainer</h1>
     <span id="stand" class="hilfe"></span>
   </header>
 
@@ -255,16 +255,18 @@
 
   var bekam = false;
   var wiederholt = false;
+  var letztesEnde = 0;
 
   function erzeugeErkennung() {
-    if (rec) return rec;
     rec = new Erkennung();
+    var self = rec;
     rec.lang = 'de-DE';
     rec.interimResults = false;
     rec.continuous = false;
     rec.maxAlternatives = 10;
 
     rec.onresult = function (ev) {
+      if (self !== rec) return;
       bekam = true;
       wiederholt = false;
       var liste = [];
@@ -273,13 +275,15 @@
       auswerten(liste);
     };
     rec.onerror = function (ev) {
+      if (self !== rec) return;
+      el('gehoert').textContent = 'Fehlercode: ' + ev.error;
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
         // Oft nur kurz belegtes Mikrofon: einmal automatisch erneut versuchen
         if (!wiederholt) {
           wiederholt = true;
           bekam = true;
           setzeHoert(false);
-          setTimeout(function () { startNeu(); }, 700);
+          setTimeout(function () { startNeu(); }, 1200);
           return;
         }
         bekam = true;
@@ -298,6 +302,8 @@
       }
     };
     rec.onend = function () {
+      if (self !== rec) return;
+      letztesEnde = Date.now();
       setzeHoert(false);
       if (!bekam) meldung('Ich habe nichts gehört. Tippe nochmal und sprich lauter.', 'hinweis');
     };
@@ -344,7 +350,8 @@
     if (zustand.hoert) { stoppe(); return; }
     clearTimeout(zustand.weiterTimer);
     wiederholt = false;
-    startNeu();
+    var warte = Math.max(0, 900 - (Date.now() - letztesEnde));
+    if (warte > 0) { setTimeout(startNeu, warte); } else { startNeu(); }
   }
 
   function vorsprechen() {
